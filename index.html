@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="en" class="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>arxivllm</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: { extend: { fontFamily: { sans: ['Inter', 'sans-serif'], mono: ['JetBrains Mono', 'monospace'] } } }
+        }
+    </script>
+    
+    <!-- Phosphor Icons -->
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+    
+    <!-- PDF.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
+    
+    <!-- Mermaid.js -->
+    <script src="https://cdn.jsdelivr.net/npm/mermaid/dist/mermaid.min.js"></script>
+
+    <style>
+        /* Custom Scrollbar for minimalist look */
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #d1d5db; border-radius: 10px; }
+        .dark ::-webkit-scrollbar-thumb { background: #374151; }
+        ::-webkit-scrollbar-thumb:hover { background: #9ca3af; }
+    </style>
+</head>
+<body class="bg-[#fafafa] text-gray-800 dark:bg-[#0f0f0f] dark:text-gray-200 h-screen w-full flex font-sans transition-colors duration-300 overflow-hidden">
+
+    <!-- LEFT SIDEBAR -->
+    <div class="w-72 flex flex-col border-r border-gray-200 dark:border-gray-800 bg-white dark:bg-[#141414] shrink-0">
+        <div class="p-4 border-b border-gray-200 dark:border-gray-800 flex items-center justify-between">
+            <h1 class="font-mono text-sm tracking-widest uppercase opacity-70">arxivllm</h1>
+            <button id="theme-btn" class="p-2 rounded-md hover:bg-black/5 dark:hover:bg-white/5 transition-colors">
+                <i class="ph ph-moon text-lg" id="theme-icon"></i>
+            </button>
+        </div>
+
+        <div class="p-4 border-b border-gray-200 dark:border-gray-800">
+            <label class="text-xs uppercase tracking-wider opacity-50 mb-2 block font-mono">Gemini API Key</label>
+            <div class="flex items-center gap-2 px-3 py-2 rounded-md border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-[#0a0a0a] focus-within:ring-1 focus-within:ring-black dark:focus-within:ring-white transition-all">
+                <i class="ph ph-key opacity-50"></i>
+                <input type="password" id="api-key" placeholder="AIzaSy..." class="bg-transparent border-none outline-none w-full text-sm font-mono placeholder-gray-500 text-gray-800 dark:text-gray-200">
+                <div id="api-status" class="w-2 h-2 rounded-full hidden"></div>
+                <i class="ph ph-spinner animate-spin opacity-50 hidden" id="api-loading"></i>
+            </div>
+        </div>
+
+        <div class="flex-1 overflow-y-auto p-4 space-y-4">
+            <div>
+                <input type="file" id="pdf-upload" multiple accept="application/pdf" class="hidden">
+                <label for="pdf-upload" id="upload-label" class="flex items-center justify-center gap-2 w-full py-2 px-4 rounded-md border border-dashed border-gray-300 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800 cursor-pointer text-sm font-medium transition-colors opacity-50 cursor-not-allowed">
+                    <i class="ph ph-upload-simple"></i> Upload PDF
+                </label>
+            </div>
+            <div id="pdf-list" class="space-y-2">
+                <div class="text-xs text-center opacity-40 py-8">No documents uploaded</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- CENTER CONTENT -->
+    <div class="flex-1 flex flex-col relative overflow-hidden bg-inherit">
+        <div id="center-empty" class="flex-1 flex items-center justify-center opacity-30 font-mono text-sm uppercase tracking-widest">
+            Select a document to view
+        </div>
+        
+        <div id="center-content" class="hidden flex-1 flex flex-col h-full w-full">
+            <div class="flex items-center gap-2 p-2 border-b border-gray-200 dark:border-gray-800 bg-white dark:bg-[#141414]">
+                <button class="view-btn px-3 py-1.5 rounded-md text-sm font-medium flex items-center gap-2 opacity-50 hover:opacity-100" data-view="pdf"><i class="ph ph-file-pdf"></i> PDF</button>
+                <button class="view-btn px-3 py-1.5 rounded-md text-sm font-medium flex items-center gap-2 opacity-50 hover:opacity-100" data-view="graph"><i class="ph ph-graph"></i> Knowledge Graph</button>
+                <button class="view-btn px-3 py-1.5 rounded-md text-sm font-medium flex items-center gap-2 opacity-50 hover:opacity-100" data-view="deck"><i class="ph ph-presentation-chart"></i> Beamer Deck</button>
+            </div>
+
+            <div class="flex-1 overflow-auto bg-inherit relative h-full">
+                <!-- PDF View -->
+                <iframe id="pdf-frame" class="w-full h-full border-none hidden"></iframe>
+                
+                <!-- Graph View -->
+                <div id="graph-view" class="w-full h-full flex flex-col items-center justify-center p-8 hidden">
+                    <button id="gen-graph-btn" class="px-6 py-3 rounded-lg flex items-center gap-2 bg-black text-white dark:bg-white dark:text-black transition-opacity disabled:opacity-50">
+                        <i class="ph ph-graph"></i> <span>Generate Knowledge Graph</span>
+                    </button>
+                    <div id="mermaid-container" class="w-full h-full flex items-center justify-center overflow-auto bg-white/90 rounded-xl hidden dark:bg-white/80"></div>
+                </div>
+
+                <!-- Deck View -->
+                <div id="deck-view" class="w-full h-full flex flex-col items-center justify-center p-8 hidden">
+                    <button id="gen-deck-btn" class="px-6 py-3 rounded-lg flex items-center gap-2 bg-black text-white dark:bg-white dark:text-black transition-opacity disabled:opacity-50">
+                        <i class="ph ph-presentation-chart"></i> <span>Generate Beamer Deck</span>
+                    </button>
+                    <div id="deck-container" class="w-full h-full flex-col gap-4 max-w-4xl mx-auto hidden">
+                        <div class="flex justify-end">
+                            <button id="copy-deck-btn" class="flex items-center gap-2 text-xs opacity-60 hover:opacity-100"><i class="ph ph-copy"></i> Copy LaTeX</button>
+                        </div>
+                        <textarea id="deck-textarea" readonly class="w-full h-full p-4 rounded-xl font-mono text-sm border resize-none bg-gray-50 border-gray-200 text-gray-800 dark:bg-[#0a0a0a] dark:border-gray-800 dark:text-gray-300 focus:outline-none"></textarea>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- RIGHT SIDEBAR (Chat) -->
+    <div class="w-[400px] flex flex-col border-l border-gray-200 dark:border-gray-800 bg-white dark:bg-[#141414] shrink-0">
+        <div class="p-4 border-b border-gray-200 dark:border-gray-800">
+            <h2 class="text-sm font-medium flex items-center gap-2">
+                <div id="chat-status-dot" class="w-2 h-2 rounded-full bg-gray-500"></div>
+                Query Assistant
+            </h2>
+            <p class="text-xs opacity-50 mt-1">Ask questions about the active document.</p>
+        </div>
+
+        <div id="chat-messages" class="flex-1 overflow-y-auto p-4 space-y-4">
+            <div class="text-xs text-center opacity-40 mt-10" id="chat-empty">Start chatting to query the document.</div>
+        </div>
+
+        <div class="p-4 border-t border-gray-200 dark:border-gray-800">
+            <form id="chat-form" class="flex items-end gap-2 px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-[#0a0a0a] focus-within:ring-1 focus-within:ring-black dark:focus-within:ring-white transition-all">
+                <textarea id="chat-input" placeholder="Connect API key first..." disabled class="flex-1 bg-transparent border-none outline-none resize-none text-sm max-h-32 min-h-[40px] py-2 disabled:opacity-50 text-gray-800 dark:text-gray-200" rows="1"></textarea>
+                <button type="submit" id="chat-submit" disabled class="p-2 rounded-lg mb-1 transition-colors opacity-30 cursor-not-allowed">
+                    <i class="ph ph-paper-plane-right"></i>
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        // --- State ---
+        const state = {
+            pdfs: [], // { id, name, url, textByPage, status, graph, deck }
+            activeId: null,
+            apiKey: '',
+            isApiValid: false,
+            viewMode: 'pdf', // 'pdf', 'graph', 'deck'
+            isGenerating: { graph: false, deck: false },
+            isChatting: false
+        };
+
+        // --- DOM Elements ---
+        const els = {
+            html: document.documentElement,
+            themeBtn: document.getElementById('theme-btn'),
+            themeIcon: document.getElementById('theme-icon'),
+            apiKey: document.getElementById('api-key'),
+            apiStatus: document.getElementById('api-status'),
+            apiLoading: document.getElementById('api-loading'),
+            uploadLabel: document.getElementById('upload-label'),
+            uploadInput: document.getElementById('pdf-upload'),
+            pdfList: document.getElementById('pdf-list'),
+            centerEmpty: document.getElementById('center-empty'),
+            centerContent: document.getElementById('center-content'),
+            pdfFrame: document.getElementById('pdf-frame'),
+            viewBtns: document.querySelectorAll('.view-btn'),
+            graphView: document.getElementById('graph-view'),
+            genGraphBtn: document.getElementById('gen-graph-btn'),
+            mermaidContainer: document.getElementById('mermaid-container'),
+            deckView: document.getElementById('deck-view'),
+            genDeckBtn: document.getElementById('gen-deck-btn'),
+            deckContainer: document.getElementById('deck-container'),
+            deckTextarea: document.getElementById('deck-textarea'),
+            copyDeckBtn: document.getElementById('copy-deck-btn'),
+            chatStatusDot: document.getElementById('chat-status-dot'),
+            chatMessages: document.getElementById('chat-messages'),
+            chatEmpty: document.getElementById('chat-empty'),
+            chatForm: document.getElementById('chat-form'),
+            chatInput: document.getElementById('chat-input'),
+            chatSubmit: document.getElementById('chat-submit')
+        };
+
+        // --- Initialization ---
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
+        mermaid.initialize({ startOnLoad: false, theme: 'base', themeVariables: { darkMode: false } });
+        
+        els.uploadLabel.classList.remove('opacity-50', 'cursor-not-allowed');
+        els.uploadInput.disabled = false;
+
+        // --- Theme ---
+        els.themeBtn.addEventListener('click', () => {
+            els.html.classList.toggle('dark');
+            const isDark = els.html.classList.contains('dark');
+            els.themeIcon.className = isDark ? 'ph ph-sun text-lg' : 'ph ph-moon text-lg';
+            mermaid.initialize({ themeVariables: { darkMode: isDark } });
+            if (state.viewMode === 'graph') renderGraph();
+        });
+
+        // --- API Key Validation ---
+        let apiTimeout;
+        els.apiKey.addEventListener('input', (e) => {
+            state.apiKey = e.target.value;
+            clearTimeout(apiTimeout);
+            
+            if (state.apiKey.length < 20) {
+                setApiStatus(false);
+                return;
+            }
+
+            els.apiLoading.classList.remove('hidden');
+            els.apiStatus.classList.add('hidden');
+
+            apiTimeout = setTimeout(async () => {
+                try {
+                    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${state.apiKey}`);
+                    setApiStatus(res.ok);
+                } catch {
+                    setApiStatus(false);
+                }
+            }, 1000);
+        });
+
+        function setApiStatus(isValid) {
+            state.isApiValid = isValid;
+            els.apiLoading.classList.add('hidden');
+            els.apiStatus.classList.remove('hidden');
+            
+            if (isValid) {
+                els.apiStatus.className = 'w-2 h-2 rounded-full bg-green-500 shadow-[0_0_8px_rgba(34,197,94,0.8)]';
+                els.chatStatusDot.classList.replace('bg-gray-500', 'bg-green-500');
+            } else {
+                els.apiStatus.className = 'w-2 h-2 rounded-full hidden';
+                if(state.apiKey) els.apiStatus.className = 'w-2 h-2 rounded-full bg-red-500';
+                els.chatStatusDot.classList.replace('bg-green-500', 'bg-gray-500');
+            }
+            updateChatInputState();
+            updateGenBtns();
+        }
+
+        // --- PDF Handling ---
+        els.uploadInput.addEventListener('change', async (e) => {
+            const files = Array.from(e.target.files).filter(f => f.type === 'application/pdf');
+            if (!files.length) return;
+
+            for (const file of files) {
+                const id = crypto.randomUUID();
+                const url = URL.createObjectURL(file);
+                const newPdf = { id, name: file.name, url, textByPage: [], status: 'processing', graph: null, deck: null };
+                
+                state.pdfs.push(newPdf);
+                if (!state.activeId) setActivePdf(id);
+                renderPdfList();
+
+                try {
+                    const arrayBuffer = await file.arrayBuffer();
+                    const pdf = await pdfjsLib.getDocument(arrayBuffer).promise;
+                    let textByPage = [];
+                    for (let i = 1; i <= pdf.numPages; i++) {
+                        const page = await pdf.getPage(i);
+                        const content = await page.getTextContent();
+                        textByPage.push({ page: i, text: content.items.map(item => item.str).join(' ') });
+                    }
+                    const pdfObj = state.pdfs.find(p => p.id === id);
+                    if(pdfObj) { pdfObj.textByPage = textByPage; pdfObj.status = 'ready'; }
+                } catch (err) {
+                    const pdfObj = state.pdfs.find(p => p.id === id);
+                    if(pdfObj) pdfObj.status = 'error';
+                }
+                renderPdfList();
+            }
+            e.target.value = '';
+        });
+
+        function renderPdfList() {
+            if (!state.pdfs.length) {
+                els.pdfList.innerHTML = '<div class="text-xs text-center opacity-40 py-8">No documents uploaded</div>';
+                return;
+            }
+            els.pdfList.innerHTML = state.pdfs.map(pdf => {
+                const isActive = state.activeId === pdf.id;
+                const activeClass = isActive ? 'bg-black/5 dark:bg-white/10' : 'hover:bg-black/5 dark:hover:bg-white/5';
+                
+                let icon = '';
+                if (pdf.status === 'processing') icon = '<i class="ph ph-spinner animate-spin opacity-50 shrink-0"></i>';
+                else if (pdf.status === 'ready') icon = '<i class="ph ph-check-circle text-green-500 opacity-0 group-hover:opacity-100 transition-opacity shrink-0"></i>';
+                else icon = '<i class="ph ph-x-circle text-red-500 shrink-0"></i>';
+
+                return `
+                    <button onclick="setActivePdf('${pdf.id}')" class="w-full text-left px-3 py-2 rounded-md flex items-center justify-between group transition-colors ${activeClass}">
+                        <div class="flex items-center gap-2 truncate">
+                            <i class="ph ph-file-text opacity-60 shrink-0"></i>
+                            <span class="text-sm truncate">${pdf.name}</span>
+                        </div>
+                        ${icon}
+                    </button>
+                `;
+            }).join('');
+        }
+
+        function setActivePdf(id) {
+            state.activeId = id;
+            renderPdfList();
+            updateChatInputState();
+            
+            const active = state.pdfs.find(p => p.id === id);
+            if (!active) return;
+
+            els.centerEmpty.classList.add('hidden');
+            els.centerContent.classList.remove('hidden');
+            els.pdfFrame.src = `${active.url}#toolbar=0`;
+            
+            setViewMode('pdf');
+        }
+
+        // --- Center View Modes ---
+        els.viewBtns.forEach(btn => {
+            btn.addEventListener('click', () => setViewMode(btn.dataset.view));
+        });
+
+        function setViewMode(mode) {
+            state.viewMode = mode;
+            
+            // Update Buttons
+            els.viewBtns.forEach(btn => {
+                if (btn.dataset.view === mode) {
+                    btn.className = 'view-btn px-3 py-1.5 rounded-md text-sm font-medium flex items-center gap-2 bg-black text-white dark:bg-white dark:text-black';
+                } else {
+                    btn.className = 'view-btn px-3 py-1.5 rounded-md text-sm font-medium flex items-center gap-2 opacity-50 hover:opacity-100';
+                }
+            });
+
+            // Update Views
+            els.pdfFrame.classList.toggle('hidden', mode !== 'pdf');
+            els.graphView.classList.toggle('hidden', mode !== 'graph');
+            els.deckView.classList.toggle('hidden', mode !== 'deck');
+
+            if (mode === 'graph') renderGraphView();
+            if (mode === 'deck') renderDeckView();
+        }
+
+        // --- Generators ---
+        function updateGenBtns() {
+            const active = state.pdfs.find(p => p.id === state.activeId);
+            const disabled = !state.isApiValid || !active || active.status !== 'ready';
+            
+            els.genGraphBtn.disabled = disabled || state.isGenerating.graph;
+            els.genDeckBtn.disabled = disabled || state.isGenerating.deck;
+        }
+
+        async function generateFeature(type) {
+            const active = state.pdfs.find(p => p.id === state.activeId);
+            if (!active || !state.isApiValid) return;
+
+            state.isGenerating[type] = true;
+            updateGenBtns();
+            
+            const btn = type === 'graph' ? els.genGraphBtn : els.genDeckBtn;
+            const originalHtml = btn.innerHTML;
+            btn.innerHTML = `<i class="ph ph-spinner animate-spin"></i> <span>Generating...</span>`;
+
+            const context = active.textByPage.map(p => p.text).join('\n').substring(0, 30000);
+            const prompts = {
+                graph: `Extract the main entities and their relationships from this text. Output ONLY valid Mermaid.js graph TD syntax. Do not use markdown wrappers. Start directly with 'graph TD'.\n\nText: ${context}`,
+                deck: `Create a LaTeX Beamer presentation summarizing this document. Output ONLY valid LaTeX code starting with \\documentclass{beamer} and ending with \\end{document}. Do not use markdown wrappers.\n\nText: ${context}`
+            };
+
+            try {
+                const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${state.apiKey}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ contents: [{ parts: [{ text: prompts[type] }] }] })
+                });
+                const data = await res.json();
+                let result = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+                result = result.replace(/```mermaid\n?|```latex\n?|```\n?/g, '').trim();
+                
+                active[type] = result;
+            } catch (err) {
+                console.error(err);
+                alert("Generation failed. Check console.");
+            } finally {
+                state.isGenerating[type] = false;
+                btn.innerHTML = originalHtml;
+                updateGenBtns();
+                if (type === 'graph' && state.viewMode === 'graph') renderGraphView();
+                if (type === 'deck' && state.viewMode === 'deck') renderDeckView();
+            }
+        }
+
+        els.genGraphBtn.addEventListener('click', () => generateFeature('graph'));
+        els.genDeckBtn.addEventListener('click', () => generateFeature('deck'));
+
+        async function renderGraphView() {
+            const active = state.pdfs.find(p => p.id === state.activeId);
+            updateGenBtns();
+            
+            if (active?.graph) {
+                els.genGraphBtn.classList.add('hidden');
+                els.mermaidContainer.classList.remove('hidden');
+                await renderGraph();
+            } else {
+                els.genGraphBtn.classList.remove('hidden');
+                els.mermaidContainer.classList.add('hidden');
+            }
+        }
+
+        async function renderGraph() {
+            const active = state.pdfs.find(p => p.id === state.activeId);
+            if (!active?.graph) return;
+            try {
+                els.mermaidContainer.innerHTML = '';
+                const { svg } = await mermaid.render(`m-${Date.now()}`, active.graph);
+                els.mermaidContainer.innerHTML = svg;
+            } catch (e) {
+                console.error(e);
+            }
+        }
+
+        function renderDeckView() {
+            const active = state.pdfs.find(p => p.id === state.activeId);
+            updateGenBtns();
+
+            if (active?.deck) {
+                els.genDeckBtn.classList.add('hidden');
+                els.deckContainer.classList.remove('hidden');
+                els.deckContainer.classList.add('flex');
+                els.deckTextarea.value = active.deck;
+            } else {
+                els.genDeckBtn.classList.remove('hidden');
+                els.deckContainer.classList.add('hidden');
+                els.deckContainer.classList.remove('flex');
+            }
+        }
+
+        els.copyDeckBtn.addEventListener('click', () => {
+            els.deckTextarea.select();
+            document.execCommand('copy');
+            const icon = els.copyDeckBtn.querySelector('i');
+            icon.className = 'ph ph-check text-green-500';
+            setTimeout(() => icon.className = 'ph ph-copy', 2000);
+        });
+
+        // --- Chat ---
+        function updateChatInputState() {
+            const active = state.pdfs.find(p => p.id === state.activeId);
+            const canChat = state.isApiValid && active && active.status === 'ready' && !state.isChatting;
+            
+            els.chatInput.disabled = !canChat;
+            els.chatSubmit.disabled = !canChat || !els.chatInput.value.trim();
+
+            if (!state.isApiValid) els.chatInput.placeholder = "Connect API key first...";
+            else if (!active) els.chatInput.placeholder = "Select a PDF first...";
+            else if (active.status !== 'ready') els.chatInput.placeholder = "Document processing...";
+            else els.chatInput.placeholder = "Ask about the document...";
+
+            if(canChat && els.chatInput.value.trim()) {
+                els.chatSubmit.className = 'p-2 rounded-lg mb-1 transition-colors bg-black text-white hover:bg-gray-800 dark:bg-white dark:text-black dark:hover:bg-gray-200';
+            } else {
+                els.chatSubmit.className = 'p-2 rounded-lg mb-1 transition-colors opacity-30 cursor-not-allowed text-gray-800 dark:text-white';
+            }
+        }
+
+        els.chatInput.addEventListener('input', updateChatInputState);
+        els.chatInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                els.chatForm.dispatchEvent(new Event('submit'));
+            }
+        });
+
+        function appendMessage(role, content) {
+            els.chatEmpty.classList.add('hidden');
+            const isUser = role === 'user';
+            
+            const align = isUser ? 'ml-auto items-end' : 'mr-auto items-start';
+            const name = isUser ? 'You' : 'arxivllm';
+            const bgClass = isUser 
+                ? 'bg-black text-white dark:bg-white dark:text-black' 
+                : 'bg-gray-100 text-gray-800 dark:bg-[#222] dark:text-gray-200';
+
+            const msgDiv = document.createElement('div');
+            msgDiv.className = `flex flex-col max-w-[90%] ${align}`;
+            msgDiv.innerHTML = `
+                <span class="text-[10px] uppercase tracking-wider opacity-40 mb-1 font-mono">${name}</span>
+                <div class="px-4 py-2 rounded-xl text-sm leading-relaxed ${bgClass}">${content}</div>
+            `;
+            els.chatMessages.appendChild(msgDiv);
+            els.chatMessages.scrollTo({ top: els.chatMessages.scrollHeight, behavior: 'smooth' });
+        }
+
+        els.chatForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const text = els.chatInput.value.trim();
+            if (!text || els.chatSubmit.disabled) return;
+
+            els.chatInput.value = '';
+            appendMessage('user', text);
+            
+            state.isChatting = true;
+            updateChatInputState();
+
+            // Add loading indicator
+            const loadingDiv = document.createElement('div');
+            loadingDiv.className = `flex flex-col max-w-[90%] mr-auto items-start id-loading`;
+            loadingDiv.innerHTML = `
+                <span class="text-[10px] uppercase tracking-wider opacity-40 mb-1 font-mono">arxivllm</span>
+                <div class="px-4 py-2 rounded-xl text-sm bg-gray-100 dark:bg-[#222]">
+                    <i class="ph ph-spinner animate-spin opacity-50 text-lg"></i>
+                </div>
+            `;
+            els.chatMessages.appendChild(loadingDiv);
+            els.chatMessages.scrollTo({ top: els.chatMessages.scrollHeight, behavior: 'smooth' });
+
+            const active = state.pdfs.find(p => p.id === state.activeId);
+            const context = active.textByPage.map(p => `--- PAGE ${p.page} ---\n${p.text}`).join('\n\n');
+            const prompt = `You are arxivllm, a helpful document assistant.\nContext Document: ${active.name}\n\n${context}\n\nUser Query: ${text}\n\nInstruction: Answer the user's query using ONLY the provided document. ALWAYS cite the exact page number(s) you referenced (e.g., "According to page 4..."). Keep your answer ultra-short and to the point.`;
+
+            try {
+                const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${state.apiKey}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+                });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.error?.message || 'API Error');
+                
+                const reply = data.candidates?.[0]?.content?.parts?.[0]?.text || 'No response generated.';
+                els.chatMessages.removeChild(loadingDiv);
+                appendMessage('assistant', reply);
+            } catch (err) {
+                els.chatMessages.removeChild(loadingDiv);
+                appendMessage('assistant', `Error: ${err.message}`);
+            } finally {
+                state.isChatting = false;
+                updateChatInputState();
+            }
+        });
+
+    </script>
+</body>
+</html>
